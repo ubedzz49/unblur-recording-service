@@ -4,7 +4,8 @@ import { buildDbPool } from "./db/pool.js";
 import { runMigrations } from "./db/migrate.js";
 import { PostgresComplaintsRepository } from "./recordings/postgres-complaints-repository.js";
 import { HttpBookingClient } from "./bookings/client.js";
-import { DailyRecordingProvider } from "./recordings/retention-provider.js";
+import { DailyRecordingProvider, RecordingProvider } from "./recordings/retention-provider.js";
+import { S3RecordingProvider, recordingBucketConfigFromEnv } from "./recordings/s3-recording-provider.js";
 import { startRetentionSweeper } from "./recordings/retention-sweep.js";
 import { HttpAuditLogClient } from "./admin/audit-log-client.js";
 import { logger } from "./logger.js";
@@ -19,6 +20,16 @@ if (!process.env.INTERNAL_SERVICE_TOKEN) {
   process.exit(1);
 }
 
+// "daily" (Daily's cloud recordings) or "bucket": per-person audio files that LiveKit's Egress
+// writes to RECORDINGS_BUCKET
+const recordingSource = (process.env.RECORDING_SOURCE || "daily").toLowerCase();
+if (recordingSource !== "daily" && recordingSource !== "bucket") {
+  logger.fatal({ recordingSource }, "RECORDING_SOURCE must be daily or bucket, refusing to start");
+  process.exit(1);
+}
+const recordingProvider: RecordingProvider =
+  recordingSource === "bucket" ? new S3RecordingProvider(recordingBucketConfigFromEnv()) : new DailyRecordingProvider();
+
 const dbPool = buildDbPool();
 const complaintsRepository = new PostgresComplaintsRepository(dbPool);
 
@@ -28,15 +39,15 @@ runMigrations(dbPool)
       complaintsRepository,
       new HttpBookingClient(),
       process.env.INTERNAL_SERVICE_TOKEN,
-      new DailyRecordingProvider(),
+      recordingProvider,
       new HttpAuditLogClient(),
       new HttpNotificationClient(),
     );
 
     // only runs against real Daily.co if a key is configured -- keeps local/test boot working
     // without one, same as meeting-service's DailyVideoProvider only being reached at call time
-    if (process.env.DAILY_API_KEY) {
-      startRetentionSweeper(new DailyRecordingProvider(), complaintsRepository, retentionMins);
+    if (recordingSource === "bucket" || process.env.DAILY_API_KEY) {
+      startRetentionSweeper(recordingProvider, complaintsRepository, retentionMins);
     } else {
       logger.warn("DAILY_API_KEY not set, recording retention sweep disabled");
     }

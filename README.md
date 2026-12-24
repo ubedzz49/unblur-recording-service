@@ -8,7 +8,17 @@ API is the source of truth, queried directly by the retention sweep.
 
 Meeting Service enables Daily's cloud recording (`enable_recording: "cloud"`) when it creates a
 room. This service runs a `setInterval`-based sweep (every 60s) that lists every recording via
-Daily's `GET /v1/recordings` and deletes any older than `RECORDING_RETENTION_MINS` (default 15).
+the recordings (Daily's `GET /v1/recordings`, or the bucket below) and deletes any older than
+`RECORDING_RETENTION_MINS` (default 15).
+
+`RECORDING_SOURCE` picks where recordings live:
+
+- `daily` (default): Daily's cloud recordings, with `DAILY_API_KEY`.
+- `bucket`: one audio file per person per session, written by LiveKit's Egress service to
+  `RECORDINGS_BUCKET` (`RECORDINGS_S3_ENDPOINT` for an S3-compatible store; playback links have
+  their origin swapped for `RECORDINGS_PUBLIC_BASE_URL`). A file's age counts from when its
+  upload finished, the end of that person's time in the call. The complaint recording endpoint
+  then returns a `tracks` list with each person's audio.
 No separate cron/scheduler infra -- this is a long-running Fargate task like every other service
 here, so a plain interval is enough at this retention window's scale.
 
