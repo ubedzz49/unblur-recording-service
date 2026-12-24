@@ -1,6 +1,6 @@
 import Fastify, { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { BookingClient, FakeBookingClient } from "./bookings/client.js";
-import { FakeRecordingProvider, RecordingProvider } from "./recordings/retention-provider.js";
+import { FakeRecordingProvider, RecordingProvider, RecordingTrack } from "./recordings/retention-provider.js";
 import { logger } from "./logger.js";
 import {
   Complaint,
@@ -266,18 +266,19 @@ export function buildApp(
       return reply.code(404).send({ error: "no meeting room on record for this booking" });
     }
 
-    let url: string | null;
+    let tracks: RecordingTrack[];
     try {
-      url = await recordingProvider.getAccessLinkForRoom(booking.providerRoomId);
+      tracks = await recordingProvider.getTracksForRoom(booking.providerRoomId);
     } catch (err) {
       request.log.error({ err, complaintId: complaint.id }, "failed to fetch recording access link");
       return reply.code(502).send({ error: "couldn't fetch the recording right now, try again" });
     }
 
-    if (!url) {
+    if (tracks.length === 0) {
       return reply.code(404).send({ error: "no recording available -- it may already have been deleted" });
     }
-    return reply.send({ url });
+    // url stays for older dashboards; tracks has one entry per person when they were recorded apart
+    return reply.send({ url: tracks[0].url, tracks });
   });
 
   return app;

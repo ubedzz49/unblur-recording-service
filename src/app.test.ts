@@ -403,13 +403,34 @@ describe("GET /admin/complaints/:id/recording", () => {
       headers: { "x-user-id": "admin", "x-user-role": "admin" },
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ url: "https://daily.example/recordings/abc123" });
+    expect(res.json()).toEqual({
+      url: "https://daily.example/recordings/abc123",
+      tracks: [{ userId: null, startedAt: null, url: "https://daily.example/recordings/abc123" }],
+    });
+  });
+
+  it("returns one track per person when each was recorded separately", async () => {
+    const { app, recordingProvider } = setup();
+    const filed = await fileComplaint(app);
+    const tracks = [
+      { userId: "poster-1", startedAt: "2026-12-25T10:00:00.000Z", url: "/unblur-recordings/a.ogg?sig=1" },
+      { userId: "resolver-1", startedAt: "2026-12-25T10:00:04.000Z", url: "/unblur-recordings/b.ogg?sig=2" },
+    ];
+    recordingProvider.tracksByRoom.set(PROVIDER_ROOM_ID, tracks);
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/admin/complaints/${filed.json().id}/recording`,
+      headers: { "x-user-id": "admin", "x-user-role": "admin" },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ url: tracks[0].url, tracks });
   });
 
   it("502s (not a raw error) when the recording provider throws", async () => {
     const { app, recordingProvider } = setup();
     const filed = await fileComplaint(app);
-    recordingProvider.getAccessLinkForRoom = async () => {
+    recordingProvider.getTracksForRoom = async () => {
       throw new Error("daily list recordings failed: 500 secret-key-xyz");
     };
 
