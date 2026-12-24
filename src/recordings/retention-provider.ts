@@ -5,6 +5,14 @@ export interface RecordingInfo {
   startTs: number;
 }
 
+// one person's audio from a session (LiveKit records each participant separately)
+export interface RecordingTrack {
+  // null when the provider records the whole call as one file (Daily)
+  userId: string | null;
+  startedAt: string | null;
+  url: string;
+}
+
 // Strategy pattern -- same reasoning as VideoRoomProvider in meeting-service: lets the real
 // Daily-backed implementation swap out cleanly in tests
 export interface RecordingProvider {
@@ -14,6 +22,8 @@ export interface RecordingProvider {
   // "view this complaint's recording" action. null if no recording exists for that room (e.g.
   // already swept, or the session was never recorded).
   getAccessLinkForRoom(roomName: string): Promise<string | null>;
+  // every recording of a room, for the admin dashboard to play side by side
+  getTracksForRoom(roomName: string): Promise<RecordingTrack[]>;
 }
 
 const DAILY_API_BASE = "https://api.daily.co/v1";
@@ -80,6 +90,11 @@ export class DailyRecordingProvider implements RecordingProvider {
     const linkJson = (await linkRes.json()) as { download_link: string };
     return linkJson.download_link;
   }
+
+  async getTracksForRoom(roomName: string): Promise<RecordingTrack[]> {
+    const url = await this.getAccessLinkForRoom(roomName);
+    return url ? [{ userId: null, startedAt: null, url }] : [];
+  }
 }
 
 // deterministic in-memory fake for tests -- no network call, no real credential needed
@@ -99,6 +114,16 @@ export class FakeRecordingProvider implements RecordingProvider {
   }
 
   async getAccessLinkForRoom(roomName: string): Promise<string | null> {
-    return this.accessLinksByRoom.get(roomName) ?? null;
+    return this.tracksByRoom.get(roomName)?.[0]?.url ?? this.accessLinksByRoom.get(roomName) ?? null;
+  }
+
+  // test seam: room name -> per-person tracks this fake should report
+  tracksByRoom = new Map<string, RecordingTrack[]>();
+
+  async getTracksForRoom(roomName: string): Promise<RecordingTrack[]> {
+    const tracks = this.tracksByRoom.get(roomName);
+    if (tracks) return tracks;
+    const url = this.accessLinksByRoom.get(roomName);
+    return url ? [{ userId: null, startedAt: null, url }] : [];
   }
 }
