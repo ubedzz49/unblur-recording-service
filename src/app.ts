@@ -11,6 +11,7 @@ import {
   InMemoryComplaintsRepository,
 } from "./recordings/complaints-repository.js";
 import { AuditLogClient, FakeAuditLogClient } from "./admin/audit-log-client.js";
+import { FakeNotificationClient, NotificationClient } from "./notifications/client.js";
 
 interface CreateComplaintBody {
   bookingId?: string;
@@ -34,6 +35,7 @@ export function buildApp(
   internalServiceToken: string | undefined = process.env.INTERNAL_SERVICE_TOKEN,
   recordingProvider: RecordingProvider = new FakeRecordingProvider(),
   auditLogClient: AuditLogClient = new FakeAuditLogClient(),
+  notificationClient: NotificationClient = new FakeNotificationClient(),
 ): FastifyInstance {
   const app = Fastify(
     process.env.NODE_ENV === "test"
@@ -234,6 +236,19 @@ export function buildApp(
         metadata: { outcome, bookingId: existing.bookingId },
       });
       request.log.info({ complaintId: request.params.id, outcome }, "complaint resolved by admin");
+
+      // the person who reported it should hear back; never blocks the resolution
+      await notificationClient.notify({
+        userId: existing.complainantUserId,
+        type: "complaint_resolved",
+        referenceType: "booking",
+        referenceId: existing.bookingId,
+        title: outcome === "upheld" ? "Your report was upheld" : "Your report was reviewed",
+        body:
+          outcome === "upheld"
+            ? "We looked into your session and agreed. The resolver isn't paid for it, and any refund goes back to your original payment."
+            : "We looked into your session and didn't find a problem, so the resolver will be paid as usual.",
+      });
       return reply.send(resolved);
     },
   );

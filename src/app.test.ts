@@ -4,6 +4,7 @@ import { InMemoryComplaintsRepository } from "./recordings/complaints-repository
 import { FakeBookingClient } from "./bookings/client.js";
 import { FakeRecordingProvider } from "./recordings/retention-provider.js";
 import { FakeAuditLogClient } from "./admin/audit-log-client.js";
+import { FakeNotificationClient } from "./notifications/client.js";
 
 const INTERNAL_TOKEN = "test-internal-token";
 const POSTER = "11111111-1111-1111-1111-111111111111";
@@ -24,8 +25,9 @@ function setup(bookingStatus = "completed") {
   });
   const recordingProvider = new FakeRecordingProvider();
   const auditLogClient = new FakeAuditLogClient();
-  const app = buildApp(repo, bookingClient, INTERNAL_TOKEN, recordingProvider, auditLogClient);
-  return { app, repo, bookingClient, recordingProvider, auditLogClient };
+  const notificationClient = new FakeNotificationClient();
+  const app = buildApp(repo, bookingClient, INTERNAL_TOKEN, recordingProvider, auditLogClient, notificationClient);
+  return { app, repo, bookingClient, recordingProvider, auditLogClient, notificationClient };
 }
 
 function fileComplaint(app: ReturnType<typeof buildApp>, userId = POSTER, body: Record<string, unknown> = { bookingId: BOOKING_ID, reason: "resolver left after 2 minutes" }) {
@@ -312,6 +314,25 @@ describe("POST /admin/complaints/:id/resolve", () => {
     expect(res.json().outcome).toBe("upheld");
     expect(auditLogClient.calls).toHaveLength(1);
     expect(auditLogClient.calls[0]).toMatchObject({ action: "resolve_complaint", adminUsername: "boss" });
+  });
+
+  it("tells the person who reported it how it was decided", async () => {
+    const { app, notificationClient } = setup();
+    const filed = await fileComplaint(app);
+    await app.inject({
+      method: "POST",
+      url: `/admin/complaints/${filed.json().id}/resolve`,
+      headers: { "x-user-id": "admin", "x-user-role": "admin" },
+      payload: { outcome: "dismissed" },
+    });
+    expect(notificationClient.calls).toEqual([
+      expect.objectContaining({
+        userId: POSTER,
+        type: "complaint_resolved",
+        referenceId: BOOKING_ID,
+        title: "Your report was reviewed",
+      }),
+    ]);
   });
 
   it("allows a superadmin caller, not just admin", async () => {
