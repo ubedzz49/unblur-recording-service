@@ -1,3 +1,4 @@
+import { HttpNotificationClient } from "./notifications/client.js";
 import { buildApp } from "./app.js";
 import { buildDbPool } from "./db/pool.js";
 import { runMigrations } from "./db/migrate.js";
@@ -29,6 +30,7 @@ runMigrations(dbPool)
       process.env.INTERNAL_SERVICE_TOKEN,
       new DailyRecordingProvider(),
       new HttpAuditLogClient(),
+      new HttpNotificationClient(),
     );
 
     // only runs against real Daily.co if a key is configured -- keeps local/test boot working
